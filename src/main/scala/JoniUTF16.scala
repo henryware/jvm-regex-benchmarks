@@ -28,7 +28,7 @@ object JoniUTF16 extends RegexEngine {
             new JoniRegex(pat, 0, pat.length, JoniOption.NONE, UTF16LEEncoding.INSTANCE)
 
         private val anchoredRegex = {
-            val anchored = Util.anchorPattern(pattern).getBytes(StandardCharsets.UTF_16LE)
+            val anchored = Joni.wholeMatchPattern(pattern).getBytes(StandardCharsets.UTF_16LE)
             new JoniRegex(anchored, 0, anchored.length, JoniOption.NONE, UTF16LEEncoding.INSTANCE)
         }
 
@@ -37,7 +37,7 @@ object JoniUTF16 extends RegexEngine {
         def hasWholeMatch(txt: String): Boolean = {
             val bytes = txt.getBytes(StandardCharsets.UTF_16LE)
             val matcher = anchoredRegex.matcher(bytes)
-            bytes.length == matcher.`match`(0, bytes.length, JoniOption.FIND_LONGEST)
+            bytes.length == matcher.`match`(0, bytes.length, JoniOption.NONE)
         }
 
         def hasPartialMatch(txt: String): Boolean = {

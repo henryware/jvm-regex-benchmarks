@@ -273,7 +273,7 @@ package worldofregex {
                     case _                      => "Data Length (chars)"
                 }
                 writeToFile("plots/"+benchname2Filename(bench),
-                            html(bench,engine2XYs,xaxis=xaxis, yaxis="Time(s/op)"));
+                            html(bench,engine2XYs,xaxis=xaxis, yaxis=s"Time(${rows.head("Unit")})"));
             }
 
 

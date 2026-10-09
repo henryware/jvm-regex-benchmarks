@@ -13,6 +13,11 @@ object Joni extends RegexEngine {
     import org.joni.{Regex => JoniRegex, Matcher => JoniMatcher, Option => JoniOption}
     import org.jcodings.specific.UTF8Encoding;
 
+    /* Ruby's ^ and $ are line anchors, so ^(?:p)$ can stop before an inner
+     * newline and needs FIND_LONGEST to reach the end.  \A and \z pin the
+     * match to the whole input, so the first match found is the answer. */
+    def wholeMatchPattern(pattern: String): String = "\\A(?:" + pattern + ")\\z"
+
     def compile(pattern: String): Regex = new Regex {
         override def toString=s"Joni($pattern)"
 
@@ -21,9 +26,8 @@ object Joni extends RegexEngine {
         private val pat=pattern.getBytes("UTF-8");
         private val compiledRegex: JoniRegex = new JoniRegex(pat,0,pat.length,JoniOption.NONE, UTF8Encoding.INSTANCE)
 
-        // is there a more idiomatic Joni way to do a WholeMatch than with anchors?   
         private val anchoredRegex = {
-            val anchoredPattern=Util.anchorPattern(pattern).getBytes("UTF-8")
+            val anchoredPattern=wholeMatchPattern(pattern).getBytes("UTF-8")
             new JoniRegex(anchoredPattern,0,anchoredPattern.length,JoniOption.NONE, UTF8Encoding.INSTANCE)
         }
 
@@ -34,7 +38,7 @@ object Joni extends RegexEngine {
             val bytes = txt.getBytes("UTF-8")
             val matcher = anchoredRegex.matcher(bytes)
 
-            bytes.length == matcher.`match`(0, bytes.length, JoniOption.FIND_LONGEST)
+            bytes.length == matcher.`match`(0, bytes.length, JoniOption.NONE)
         }
 
         /** Checks if any substring matches the pattern */

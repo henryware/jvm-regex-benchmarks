@@ -323,6 +323,8 @@ package RBench {
     @Measurement(iterations = 4, time=7601, timeUnit=TimeUnit.MILLISECONDS)
     @Timeout(time = 10000, timeUnit = TimeUnit.MILLISECONDS)
     @BenchmarkMode(Array(Mode.AverageTime))
+    // the CSV keeps 6 decimals, so seconds would round small cases to zero
+    @OutputTimeUnit(TimeUnit.MICROSECONDS)
     @Fork(1)
     class Latency {
         import Constants._

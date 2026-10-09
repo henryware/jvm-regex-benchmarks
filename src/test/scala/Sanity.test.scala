@@ -284,6 +284,16 @@ class Sanity extends ScalaCheckSuite {
                 assert(!m.hasWholeMatch(Constants.ACCESSLOG_SAMPLE_MISS))
             }
         }
+
+        // The first alternative ends before an inner newline, where a
+        // line-oriented $ anchor would wrongly accept it.
+        if (anchoredEngines.contains(engineName)) {
+            test(s"$engineName-wholeMatch-past-inner-newline") {
+                val m = engine.compile("a|a\nab").matcher()
+                assert(m.hasWholeMatch("a\nab"))
+                assert(!m.hasWholeMatch("a\na"))
+            }
+        }
     }
 
     test("DICT_LINES repeats the dictionary to the target length") {
