@@ -2,6 +2,10 @@ package worldofregex
 
 object Util{
 
+    /* Frees native resources (PCRE2 match data, Hyperscan scratch) owned by
+     * matchers once they become unreachable; our Matcher trait has no close(). */
+    val nativeCleaner= java.lang.ref.Cleaner.create()
+
     case class Labeled[T](label:String, item:T) {def apply()=item}
 
     // doesn't handle recursive functions.  Sad!

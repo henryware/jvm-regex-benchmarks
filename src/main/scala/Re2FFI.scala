@@ -62,9 +62,22 @@ object Re2FFI extends RegexEngine {
 
     // int re2c_find(void *re, const char *text, int text_len,
     //               int start, int anchor, int *positions, int max_pairs)
+    // Critical calls may read Java heap arrays in place, so the subject and
+    // output positions need no native copies.  Safe because neither call
+    // upcalls into Java and both return quickly relative to a GC pause.
+    private val critical = Linker.Option.critical(true)
+
     private val re2c_find: MethodHandle = linker.downcallHandle(
         lookup("re2c_find"),
-        FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT)
+        FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT),
+        critical
+    )
+
+    // int re2c_match(void *re, const char *text, int text_len, int anchor)
+    private val re2c_match: MethodHandle = linker.downcallHandle(
+        lookup("re2c_match"),
+        FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT),
+        critical
     )
 
     private val UNANCHORED = 0
@@ -96,43 +109,24 @@ object Re2FFI extends RegexEngine {
 
             def matcher(): Matcher = new Matcher {
 
-            private def doFind(bytes: Array[Byte], startByte: Int, anchor: Int,
-                               a: Arena): Option[(IArray[Int], Int)] = {
-                val sub = a.allocate(math.max(bytes.length.toLong, 1L))
-                if (bytes.length > 0)
-                    MemorySegment.copy(bytes, 0, sub, JAVA_BYTE, 0, bytes.length)
-                val posSeg = a.allocate(JAVA_INT, (totalPairs * 2).toLong)
-                val rc = re2c_find.invoke(
-                    re, sub, bytes.length, startByte, anchor, posSeg, totalPairs
+            // Reused across calls: this Matcher is single-threaded by contract.
+            private val positions = new Array[Int](totalPairs * 2)
+
+            private def doFind(bytes: Array[Byte], startByte: Int, anchor: Int): Int =
+                re2c_find.invoke(
+                    re, MemorySegment.ofArray(bytes), bytes.length, startByte, anchor,
+                    MemorySegment.ofArray(positions), totalPairs
                 ).asInstanceOf[Int]
-                if (rc <= 0) None
-                else {
-                    val positions = new Array[Int](rc * 2)
-                    for (i <- 0 until rc * 2)
-                        positions(i) = posSeg.getAtIndex(JAVA_INT, i.toLong)
-                    Some((IArray.unsafeFromArray(positions), rc))
-                }
+
+            private def doMatch(txt: String, anchor: Int): Boolean = {
+                val bytes = txt.getBytes("UTF-8")
+                val rc = re2c_match.invoke(re, MemorySegment.ofArray(bytes), bytes.length, anchor).asInstanceOf[Int]
+                rc != 0
             }
 
-            def hasWholeMatch(txt: String): Boolean = {
-                val bytes = txt.getBytes("UTF-8")
-                val a = Arena.ofConfined()
-                try {
-                    doFind(bytes, 0, ANCHOR_BOTH, a).isDefined
-                } finally {
-                    a.close()
-                }
-            }
+            def hasWholeMatch(txt: String): Boolean = doMatch(txt, ANCHOR_BOTH)
 
-            def hasPartialMatch(txt: String): Boolean = {
-                val bytes = txt.getBytes("UTF-8")
-                val a = Arena.ofConfined()
-                try {
-                    doFind(bytes, 0, UNANCHORED, a).isDefined
-                } finally {
-                    a.close()
-                }
-            }
+            def hasPartialMatch(txt: String): Boolean = doMatch(txt, UNANCHORED)
 
             private case class Finder(txt: String) {
                 val bytes = txt.getBytes("UTF-8")
@@ -141,7 +135,7 @@ object Re2FFI extends RegexEngine {
                 var currentBytePos = 0
                 var pendingEmptyMatch: Option[Location] = None
 
-                def findMatch(a: Arena): Option[Location] = {
+                def findMatch(): Option[Location] = {
                     if (pendingEmptyMatch.isDefined) {
                         val r = pendingEmptyMatch
                         pendingEmptyMatch = None
@@ -149,9 +143,9 @@ object Re2FFI extends RegexEngine {
                     }
                     if (currentBytePos > len) return None
 
-                    doFind(bytes, currentBytePos, UNANCHORED, a) match {
-                        case None => None
-                        case Some((positions, rc)) =>
+                    doFind(bytes, currentBytePos, UNANCHORED) match {
+                        case 0 => None
+                        case rc =>
                             val byteStart = positions(0)
                             val byteEnd = positions(1)
                             val charStart = mapping(byteStart)
@@ -185,30 +179,12 @@ object Re2FFI extends RegexEngine {
                 }
             }
 
-            def locateFirstMatchIn(txt: String): Option[Location] = {
-                val a = Arena.ofConfined()
-                try {
-                    Finder(txt).findMatch(a)
-                } finally {
-                    a.close()
-                }
-            }
+            def locateFirstMatchIn(txt: String): Option[Location] =
+                Finder(txt).findMatch()
 
             def locateAllMatchIn(txt: String): Iterator[Location] = {
-                val a = Arena.ofConfined()
                 val finder = Finder(txt)
-                new Iterator[Location] {
-                    private var nextLoc: Option[Location] = finder.findMatch(a)
-
-                    def hasNext: Boolean = nextLoc.isDefined
-
-                    def next(): Location = {
-                        val result = nextLoc.get
-                        nextLoc = finder.findMatch(a)
-                        if (nextLoc.isEmpty) a.close()
-                        result
-                    }
-                }
+                Iterator.continually(finder.findMatch()).takeWhile(_.isDefined).flatten
             }
             }
         }

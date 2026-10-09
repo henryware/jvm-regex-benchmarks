@@ -29,14 +29,16 @@ package RBench {
 
         var engine:RegexEngine = uninitialized
 
-        var phoneNumber:Regex = uninitialized
-        var abcEnd:Regex = uninitialized
-        var star:Regex = uninitialized
-        var cjkComplex:Regex = uninitialized
-        var alphavowels:Regex = uninitialized
+        // Matchers are built once in @Setup and reused, as the Matcher
+        // contract intends, so per-matcher engine setup stays out of the timing.
+        var phoneNumber:Matcher = uninitialized
+        var abcEnd:Matcher = uninitialized
+        var star:Matcher = uninitialized
+        var cjkComplex:Matcher = uninitialized
+        var alphavowels:Matcher = uninitialized
         var dictLines:Array[String] = uninitialized
         var alphavowelsUnavailable:Boolean = false
-        var accesslog:Regex = uninitialized
+        var accesslog:Matcher = uninitialized
         var accesslogHit:Array[String] = uninitialized
         var accesslogMiss:Array[String] = uninitialized
         var accesslogUnavailable:Boolean = false
@@ -65,16 +67,16 @@ package RBench {
                     return
             }
 
-            phoneNumber=engine.compile(PHONE_NUM)
-            star=engine.compile(".*")
+            phoneNumber=engine.compile(PHONE_NUM).matcher()
+            star=engine.compile(".*").matcher()
 
             aaa=engine.compile(AAApat(index))
             ax=engine.compile(AXpat)
-            abcEnd=engine.compile(ABCpat)
-            cjkComplex=engine.compile(CJK_LOCATE_PAT)
+            abcEnd=engine.compile(ABCpat).matcher()
+            cjkComplex=engine.compile(CJK_LOCATE_PAT).matcher()
             // KMY/JiTrex NPE on [^aeiou]* (bytecode compiler bug)
             try {
-                alphavowels=engine.compile(ALPHAVOWELS)
+                alphavowels=engine.compile(ALPHAVOWELS).matcher()
             } catch {
                 case _: Throwable =>
                     alphavowelsUnavailable=true
@@ -84,7 +86,7 @@ package RBench {
             if (factoryName == "KMY") {
                 accesslogUnavailable=true
             } else try {
-                accesslog=engine.compile(ACCESSLOG)
+                accesslog=engine.compile(ACCESSLOG).matcher()
             } catch {
                 case _: Throwable =>
                     accesslogUnavailable=true
@@ -95,8 +97,7 @@ package RBench {
 
         }
 
-        private def countWholeMatches(rx:Regex, lines:Array[String]):Int={
-            val m=rx.matcher()
+        private def countWholeMatches(m:Matcher, lines:Array[String]):Int={
             var hits=0
             var i=0
             while (i < lines.length) {
@@ -120,7 +121,7 @@ package RBench {
         @Benchmark
         def WholeMatch_DotStar_Ascii()= {
             if (unavailable) throw new RegexException("engine unavailable");
-            else if (star.matcher().hasWholeMatch(LONG_TEXT_PN(index))){
+            else if (star.hasWholeMatch(LONG_TEXT_PN(index))){
                     1
             } else {
                 0
@@ -131,7 +132,7 @@ package RBench {
         @Benchmark
         def Match_Phone_Ascii_Hit()= {
             if (unavailable) throw new RegexException("engine unavailable");
-            else if (phoneNumber.matcher().hasPartialMatch(LONG_TEXT_PN(index))){
+            else if (phoneNumber.hasPartialMatch(LONG_TEXT_PN(index))){
                     1
             } else {
                 0
@@ -141,7 +142,7 @@ package RBench {
         @Benchmark
         def Match_Phone_Ascii_Miss()= {
             if (unavailable) throw new RegexException("engine unavailable");
-            else if (phoneNumber.matcher().hasPartialMatch(LONG_TEXT(index))){
+            else if (phoneNumber.hasPartialMatch(LONG_TEXT(index))){
                     1
             } else {
                 0
@@ -151,7 +152,7 @@ package RBench {
         @Benchmark
         def Locate_Phone_Ascii_Hit()= {
             if (unavailable) throw new RegexException("engine unavailable");
-            else if (phoneNumber.matcher().locateFirstMatchIn(LONG_TEXT_PN(index)).isEmpty){
+            else if (phoneNumber.locateFirstMatchIn(LONG_TEXT_PN(index)).isEmpty){
                     1
             } else {
                 0
@@ -161,7 +162,7 @@ package RBench {
         @Benchmark
         def Locate_Phone_Ascii_Miss()= {
             if (unavailable) throw new RegexException("engine unavailable");
-            else if (phoneNumber.matcher().locateFirstMatchIn(LONG_TEXT(index)).isEmpty){
+            else if (phoneNumber.locateFirstMatchIn(LONG_TEXT(index)).isEmpty){
                     1
             } else {
                 0
@@ -171,7 +172,7 @@ package RBench {
         @Benchmark
         def Match_Abc_Ascii_Hit()= {
             if (unavailable) throw new RegexException("engine unavailable");
-            else if (abcEnd.matcher().hasPartialMatch(LONG_TEXT_ABC(index))){
+            else if (abcEnd.hasPartialMatch(LONG_TEXT_ABC(index))){
                 1
             } else {
                 0
@@ -181,7 +182,7 @@ package RBench {
         @Benchmark
         def Match_Phone_Cjk_Hit()= {
             if (unavailable) throw new RegexException("engine unavailable");
-            else if (phoneNumber.matcher().hasPartialMatch(LONG_UNICODE_TEXT_PN(index))){
+            else if (phoneNumber.hasPartialMatch(LONG_UNICODE_TEXT_PN(index))){
                 1
             } else {
                 0
@@ -191,7 +192,7 @@ package RBench {
         @Benchmark
         def Match_Phone_Cjk_Miss()= {
             if (unavailable) throw new RegexException("engine unavailable");
-            else if (phoneNumber.matcher().hasPartialMatch(LONG_UNICODE_TEXT(index))){
+            else if (phoneNumber.hasPartialMatch(LONG_UNICODE_TEXT(index))){
                 1
             } else {
                 0
@@ -201,7 +202,7 @@ package RBench {
         @Benchmark
         def Locate_Company_Cjk_Hit()= {
             if (unavailable) throw new RegexException("engine unavailable");
-            else if (cjkComplex.matcher().locateFirstMatchIn(LONG_UNICODE_TEXT_CJK(index)).isEmpty){
+            else if (cjkComplex.locateFirstMatchIn(LONG_UNICODE_TEXT_CJK(index)).isEmpty){
                 1
             } else {
                 0
@@ -211,7 +212,7 @@ package RBench {
         @Benchmark
         def Locate_Company_Cjk_Miss()= {
             if (unavailable) throw new RegexException("engine unavailable");
-            else if (cjkComplex.matcher().locateFirstMatchIn(LONG_UNICODE_TEXT(index)).isEmpty){
+            else if (cjkComplex.locateFirstMatchIn(LONG_UNICODE_TEXT(index)).isEmpty){
                 1
             } else {
                 0
@@ -231,7 +232,7 @@ package RBench {
                 var hits=0
                 var i=0
                 val lines=dictLines
-                val m=alphavowels.matcher()
+                val m=alphavowels
                 while (i < lines.length) {
                     if (m.locateFirstMatchIn(lines(i)).isDefined) hits += 1
                     i += 1
@@ -278,7 +279,7 @@ package RBench {
 
         var aaa:Regex = uninitialized
 
-        var ax:Regex = uninitialized
+        var ax:Matcher = uninitialized
 
         var unavailable:Boolean = false
 
@@ -295,7 +296,7 @@ package RBench {
             }
 
             aaa=engine.compile(AAApat(index))
-            ax=engine.compile(AXpat)
+            ax=engine.compile(AXpat).matcher()
         }
 
         @Benchmark
@@ -305,7 +306,7 @@ package RBench {
                 -1  // too slow to run
             } else {
                 var sum=0;
-                for (r <- ax.matcher().locateAllMatchIn(AB(index))) do {
+                for (r <- ax.locateAllMatchIn(AB(index))) do {
                     sum += r.start;
                 }
                 sum
@@ -335,7 +336,7 @@ package RBench {
 
         var engine:RegexEngine = uninitialized
 
-        var aaa:Regex = uninitialized
+        var aaa:Matcher = uninitialized
 
         var unavailable:Boolean = false
 
@@ -351,7 +352,7 @@ package RBench {
                     return
             }
 
-            aaa=engine.compile(AAApat(index))
+            aaa=engine.compile(AAApat(index)).matcher()
         }
 
         @Benchmark
@@ -359,7 +360,7 @@ package RBench {
             if (unavailable) -1
             else if (index>=20) {
                 -1  // too slow to run
-            } else if (aaa.matcher().locateFirstMatchIn(AAA(index)).isEmpty){
+            } else if (aaa.locateFirstMatchIn(AAA(index)).isEmpty){
                 1
             } else {
                 0

@@ -28,22 +28,28 @@ package worldofregex {
         val VERY_LONG_TEXT= "this is some more text - and some more and some more and even more (can you believe it!) "*200000 + "(650) 253-0001."
 
 
+        /* Each @Fork runs in its own JVM, so unseeded generation would hand
+         * every engine different text.  Seeding by index keeps inputs
+         * identical across engines and across runs. */
+        private def sampleSeeded[T](g:Gen[T], seed:Long):T=
+            g.pureApply(Gen.Parameters.default, rng.Seed(seed))
+
         val LONG_TEXT= Util.Memoize{ (i:Int) =>
             val n= 1<<(i);
-            Gen.stringOfN(n,Gen.asciiPrintableChar).sample.get
+            sampleSeeded(Gen.stringOfN(n,Gen.asciiPrintableChar), i)
         }
 
         // slightly shorter to make room for a phone number
         val ALMOST_LONG_TEXT= Util.Memoize{ (i:Int) =>
             val len=1<<(i)
             val n=if (len >=15) len-15 else 0;
-            Gen.stringOfN(n,Gen.asciiPrintableChar).sample.get
+            sampleSeeded(Gen.stringOfN(n,Gen.asciiPrintableChar), i)
         }
 
         val AB= Util.Memoize{ (i:Int) =>
             val n= 1<<(i);
             // string has 19b's per a
-            s"a${Gen.stringOfN(n-1,Gen.frequency((1,'a'),(19, 'b'))).sample.get}";
+            s"a${sampleSeeded(Gen.stringOfN(n-1,Gen.frequency((1,'a'),(19, 'b'))), i)}";
         }
 
         val AXpat= "a(.*X)?"
@@ -65,13 +71,13 @@ package worldofregex {
         // 2 bytes/char in UTF-16).  Implementations/drivers have tradeoffs, lets see how they played out
         val LONG_UNICODE_TEXT= Util.Memoize{ (i:Int) =>
             val n= 1<<(i)
-            Gen.stringOfN(n, Gen.choose(0x4e00, 0x9fff).map(_.toChar)).sample.get
+            sampleSeeded(Gen.stringOfN(n, Gen.choose(0x4e00, 0x9fff).map(_.toChar)), i)
         }
 
         val ALMOST_LONG_UNICODE_TEXT= Util.Memoize{ (i:Int) =>
             val len=1<<(i)
             val n=if (len >=15) len-15 else 0
-            Gen.stringOfN(n, Gen.choose(0x4e00, 0x9fff).map(_.toChar)).sample.get
+            sampleSeeded(Gen.stringOfN(n, Gen.choose(0x4e00, 0x9fff).map(_.toChar)), i)
         }
 
         val LONG_UNICODE_TEXT_PN= Util.Memoize{ (i:Int) =>
@@ -109,7 +115,7 @@ package worldofregex {
 
         lazy val words={
             dictionary.filter(_.size==9).toList |>
-                scala.util.Random.shuffle
+                new scala.util.Random(42).shuffle
         }
 
         // Kernighan & Pike, The Practice of Programming: words whose

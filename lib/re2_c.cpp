@@ -88,4 +88,17 @@ int re2c_find(void *re, const char *text, int text_len,
     return ngroups;
 }
 
+/*
+ * Boolean match: 1 if matched, 0 otherwise.
+ *
+ * Asks for no submatches, which lets RE2 answer with its forward DFA
+ * alone (no reverse DFA to find the start, no NFA for groups).
+ */
+int re2c_match(void *re, const char *text, int text_len, int anchor) {
+    RE2 *r = static_cast<RE2 *>(re);
+    re2::StringPiece input(text, text_len);
+    RE2::Anchor a = anchor == 2 ? RE2::ANCHOR_BOTH : RE2::UNANCHORED;
+    return r->Match(input, 0, text_len, a, nullptr, 0) ? 1 : 0;
+}
+
 }  /* extern "C" */

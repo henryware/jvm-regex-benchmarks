@@ -101,13 +101,19 @@ object HyperscanFFI extends RegexEngine {
         }
     }
 
-    private def allocScratch(arena: Arena, db: MemorySegment): MemorySegment = {
-        val scratchPtr = arena.allocate(ADDRESS)
-        scratchPtr.set(ADDRESS, 0, MemorySegment.NULL)
-        val rc = hs_alloc_scratch.invoke(db, scratchPtr).asInstanceOf[Int]
-        if (rc != HS_SUCCESS)
-            throw new RegexException("Hyperscan scratch alloc failed", null)
-        scratchPtr.get(ADDRESS, 0)
+    /* Allocates scratch for db, or grows `existing` so it also serves db. */
+    private def allocScratch(db: MemorySegment, existing: MemorySegment): MemorySegment = {
+        val a = Arena.ofConfined()
+        try {
+            val scratchPtr = a.allocate(ADDRESS)
+            scratchPtr.set(ADDRESS, 0, existing)
+            val rc = hs_alloc_scratch.invoke(db, scratchPtr).asInstanceOf[Int]
+            if (rc != HS_SUCCESS)
+                throw new RegexException("Hyperscan scratch alloc failed", null)
+            scratchPtr.get(ADDRESS, 0)
+        } finally {
+            a.close()
+        }
     }
 
     def compile(pattern: String): Regex = {
@@ -144,101 +150,71 @@ object HyperscanFFI extends RegexEngine {
             }
         }
 
+        // Start-of-match tracking costs Hyperscan noticeably and a yes/no
+        // answer doesn't need it, so boolean matching uses a plain DB.  Lazy
+        // so Compile_Jumbo keeps timing only the DBs it always timed.
+        lazy val boolDb =
+            if (!hasSom) db
+            else {
+                val (d, ok) = hsCompile(arena, mangledPattern, baseFlags)
+                if (ok) d else db
+            }
+
         new Regex {
             override def toString = s"HyperscanFFI($pattern)"
             def engineName = "HyperscanFFI"
 
             def matcher(): Matcher = new Matcher {
-            private def doScan(localScratch: MemorySegment, targetDb: MemorySegment,
-                               dataSeg: MemorySegment, dataLen: Int, stub: MemorySegment): Unit = {
-                hs_scan_h.invoke(targetDb, dataSeg, dataLen, 0, localScratch, stub, MemorySegment.NULL)
+
+            // Everything below is reused across calls: this Matcher is
+            // single-threaded by contract.
+            private val scratch = {
+                val sc = Seq(db, anchoredDb, boolDb).foldLeft(MemorySegment.NULL)((sc, d) => allocScratch(d, sc))
+                Util.nativeCleaner.register(this, () => hs_free_scratch.invoke(sc))
+                sc
+            }
+
+            private val callbackArena = Arena.ofAuto()
+            private val target = new CallbackTarget
+            private val stub = linker.upcallStub(
+                MethodHandles.lookup().bind(target, "invoke",
+                    MethodType.methodType(classOf[Int], classOf[Int], classOf[Long], classOf[Long], classOf[Int], classOf[MemorySegment])),
+                CALLBACK_DESC, callbackArena
+            )
+
+            private var data: MemorySegment = callbackArena.allocate(1L)
+
+            /* Copies bytes into the reusable native buffer, growing it if needed,
+             * then scans with handler as the match callback. */
+            private def scan(targetDb: MemorySegment, bytes: Array[Byte])(
+                handler: (Long, Long) => Int
+            ): Unit = {
+                if (bytes.length > data.byteSize())
+                    data = callbackArena.allocate(math.max(bytes.length.toLong, data.byteSize() * 2))
+                MemorySegment.copy(bytes, 0, data, JAVA_BYTE, 0, bytes.length)
+                target.handler = handler
+                hs_scan_h.invoke(targetDb, data, bytes.length, 0, scratch, stub, MemorySegment.NULL)
                 ()
             }
 
-            private def withScratch(targetDb: MemorySegment)(f: MemorySegment => Unit): Unit = {
-                val localArena = Arena.ofConfined()
-                try {
-                    val localScratch = allocScratch(localArena, targetDb)
-                    try {
-                        f(localScratch)
-                    } finally {
-                        hs_free_scratch.invoke(localScratch)
-                    }
-                } finally {
-                    localArena.close()
-                }
-            }
-
-            private def allocData(a: Arena, bytes: Array[Byte]): MemorySegment = {
-                if (bytes.length > 0) {
-                    val s = a.allocate(bytes.length.toLong)
-                    MemorySegment.copy(bytes, 0, s, JAVA_BYTE, 0, bytes.length)
-                    s
-                } else {
-                    a.allocate(1L)
-                }
-            }
-
-            def hasWholeMatch(txt: String): Boolean = {
-                val bytes = txt.getBytes("UTF-8")
+            private def anyMatch(targetDb: MemorySegment, txt: String): Boolean = {
                 var matched = false
-                withScratch(anchoredDb) { localScratch =>
-                    val a = Arena.ofConfined()
-                    try {
-                        val dataSeg = allocData(a, bytes)
-                        val stub = makeCallback(a) { (_, _, _, _, _) =>
-                            matched = true; 1
-                        }
-                        doScan(localScratch, anchoredDb, dataSeg, bytes.length, stub)
-                    } finally {
-                        a.close()
-                    }
-                }
+                scan(targetDb, txt.getBytes("UTF-8")) { (_, _) => matched = true; 1 }
                 matched
             }
 
-            def hasPartialMatch(txt: String): Boolean = {
-                val bytes = txt.getBytes("UTF-8")
-                var matched = false
-                withScratch(db) { localScratch =>
-                    val a = Arena.ofConfined()
-                    try {
-                        val dataSeg = allocData(a, bytes)
-                        val stub = makeCallback(a) { (_, _, _, _, _) =>
-                            matched = true; 1
-                        }
-                        doScan(localScratch, db, dataSeg, bytes.length, stub)
-                    } finally {
-                        a.close()
-                    }
-                }
-                matched
-            }
+            def hasWholeMatch(txt: String): Boolean = anyMatch(anchoredDb, txt)
+
+            def hasPartialMatch(txt: String): Boolean = anyMatch(boolDb, txt)
 
             def locateFirstMatchIn(txt: String): Option[Location] = {
                 val bytes = txt.getBytes("UTF-8")
                 lazy val mapping = Util.createByteToCharacterMapping(bytes)
                 var result: Option[Location] = None
-                withScratch(db) { localScratch =>
-                    val a = Arena.ofConfined()
-                    try {
-                        val dataSeg = allocData(a, bytes)
-                        if (hasSom) {
-                            val stub = makeCallback(a) { (_, from, to, _, _) =>
-                                result = Some(Location(mapping(from.toInt), mapping(to.toInt)))
-                                1
-                            }
-                            doScan(localScratch, db, dataSeg, bytes.length, stub)
-                        } else {
-                            val stub = makeCallback(a) { (_, _, to, _, _) =>
-                                result = Some(Location(0, mapping(to.toInt)))
-                                1
-                            }
-                            doScan(localScratch, db, dataSeg, bytes.length, stub)
-                        }
-                    } finally {
-                        a.close()
-                    }
+                scan(db, bytes) { (from, to) =>
+                    val start = if (hasSom) mapping(from.toInt) else 0
+                    result = Some(Location(start, mapping(to.toInt)))
+                    1
                 }
                 result
             }
@@ -247,47 +223,21 @@ object HyperscanFFI extends RegexEngine {
                 val bytes = txt.getBytes("UTF-8")
                 lazy val mapping = Util.createByteToCharacterMapping(bytes)
                 val matches = scala.collection.mutable.ArrayBuffer[Location]()
-                withScratch(db) { localScratch =>
-                    val a = Arena.ofConfined()
-                    try {
-                        val dataSeg = allocData(a, bytes)
-                        if (hasSom) {
-                            val stub = makeCallback(a) { (_, from, to, _, _) =>
-                                matches += Location(mapping(from.toInt), mapping(to.toInt))
-                                0
-                            }
-                            doScan(localScratch, db, dataSeg, bytes.length, stub)
-                        } else {
-                            val stub = makeCallback(a) { (_, _, to, _, _) =>
-                                matches += Location(0, mapping(to.toInt))
-                                0
-                            }
-                            doScan(localScratch, db, dataSeg, bytes.length, stub)
-                        }
-                    } finally {
-                        a.close()
-                    }
+                scan(db, bytes) { (from, to) =>
+                    val start = if (hasSom) mapping(from.toInt) else 0
+                    matches += Location(start, mapping(to.toInt))
+                    0
                 }
                 matches.iterator
-            }
-
-            private def makeCallback(a: Arena)(
-                handler: (Int, Long, Long, Int, MemorySegment) => Int
-            ): MemorySegment = {
-                val mh = MethodHandles.lookup().bind(
-                    new CallbackTarget(handler),
-                    "invoke",
-                    MethodType.methodType(classOf[Int], classOf[Int], classOf[Long], classOf[Long], classOf[Int], classOf[MemorySegment])
-                )
-                linker.upcallStub(mh, CALLBACK_DESC, a)
             }
             }
         }
     }
 
-    private class CallbackTarget(handler: (Int, Long, Long, Int, MemorySegment) => Int) {
-        def invoke(id: Int, from: Long, to: Long, flags: Int, context: MemorySegment): Int = {
-            handler(id, from, to, flags, context)
-        }
+    private class CallbackTarget {
+        var handler: (Long, Long) => Int = (_, _) => 0
+
+        def invoke(id: Int, from: Long, to: Long, flags: Int, context: MemorySegment): Int =
+            handler(from, to)
     }
 }
