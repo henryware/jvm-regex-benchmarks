@@ -1,5 +1,5 @@
-//> using jvm 25
-//> using scala 3.9.0
+//> using jvm 27
+//> using scala 3.10.0
 
 
 // turn off scary warnings reguarding lazy vals
