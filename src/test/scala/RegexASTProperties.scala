@@ -12,10 +12,45 @@ import org.scalacheck.Test.Parameters
 import RegexAST._
 import RegexGen._
 import munit.ScalaCheckSuite
-import io.github.martinhh.derived.scalacheck.given
+import org.scalacheck.Arbitrary.arbitrary
 
 class RegexASTProperties extends ScalaCheckSuite {
     import RegexGen.abcd.given
+
+    // scalacheck-derived 0.10.0 can no longer derive RegexNode under Scala
+    // 3.10, so this builds it by hand, covering every node type.
+    given Arbitrary[RegexNode] = Arbitrary(genNode)
+
+    private val genCharRange: Gen[CharRange] =
+        for (start <- arbitrary[Char]; end <- arbitrary[Char]) yield CharRange(start, end)
+
+    private val genLeaf: Gen[RegexNode] = Gen.oneOf(
+        Gen.const(Empty),
+        Gen.const(AnyChar),
+        arbitrary[Char].map(Literal(_)),
+        for (ranges <- Gen.listOf(genCharRange); negated <- arbitrary[Boolean])
+            yield CustomCharClass(ranges, negated),
+        for (name <- arbitrary[String]; negated <- arbitrary[Boolean])
+            yield PredefinedCharClass(name, negated),
+        arbitrary[Boolean].map(Anchor(_))
+    )
+
+    private lazy val genNode: Gen[RegexNode] = Gen.sized { size =>
+        if (size <= 1) genLeaf
+        else {
+            val child = Gen.resize(size / 2, Gen.lzy(genNode))
+            Gen.frequency(
+                (3, genLeaf),
+                (1, for (c <- child; min <- arbitrary[Int]; max <- arbitrary[Option[Int]]; greedy <- arbitrary[Boolean])
+                        yield Quantifier(c, min, max, greedy)),
+                (1, for (c <- child; capturing <- arbitrary[Boolean]) yield Group(c, capturing)),
+                (1, Gen.listOf(child).map(Alternation(_))),
+                (1, Gen.listOf(child).map(Concatenation(_))),
+                (1, for (c <- child; ahead <- arbitrary[Boolean]; positive <- arbitrary[Boolean])
+                        yield LookAround(c, ahead, positive))
+            )
+        }
+    }
 
     override val scalaCheckTestParameters = 
         super.scalaCheckTestParameters
