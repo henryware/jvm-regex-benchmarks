@@ -1,16 +1,13 @@
 /**
   * Adapter for Hyperscan via Panama FFI (java.lang.foreign)
   *
-  * Uses libhs in block mode with HS_FLAG_SOM_LEFTMOST for start-of-match.
-  * Callback-based matching via Linker.upcallStub().
+  * Uses libhs in block mode.  Callback-based matching via Linker.upcallStub().
   * No capture group support (like DkBrics/MonqJFA).
   *
-  * Hyperscan is a streaming-oriented DFA engine. It reports match end-offsets
-  * to callbacks. With HS_FLAG_SOM_LEFTMOST it also reports start offsets, but
-  * this flag is incompatible with patterns that can match empty strings. In
-  * those cases we fall back to no-SOM mode. The locate* methods may give
-  * different empty-match iteration than other DFAs because Hyperscan reports
-  * all match endpoints, not just greedy/non-overlapping ones.
+  * Only whole and partial matching are implemented.  Hyperscan reports every
+  * match end-offset in end order, not leftmost-longest matches, so locate*
+  * throws rather than return answers (or timings) that don't compare with the
+  * other engines.
   */
 
 package worldofregex
@@ -71,7 +68,6 @@ object HyperscanFFI extends RegexEngine {
         FunctionDescriptor.of(JAVA_INT, ADDRESS)
     )
 
-    private val HS_FLAG_SOM_LEFTMOST = 256
     private val HS_FLAG_ALLOWEMPTY = 16
     private val HS_FLAG_UTF8 = 32
     private val HS_FLAG_DOTALL = 2
@@ -122,19 +118,14 @@ object HyperscanFFI extends RegexEngine {
 
         val baseFlags = HS_FLAG_ALLOWEMPTY | HS_FLAG_UTF8 | HS_FLAG_DOTALL
 
-        // Main DB with SOM_LEFTMOST if possible, fallback without
-        val (db, hasSom) = {
-            val (d, ok) = hsCompile(arena, mangledPattern, baseFlags | HS_FLAG_SOM_LEFTMOST)
-            if (ok) (d, true)
+        val db = {
+            val (d, ok) = hsCompile(arena, mangledPattern, baseFlags)
+            if (ok) d
             else {
-                val (d2, ok2) = hsCompile(arena, mangledPattern, baseFlags)
-                if (ok2) (d2, false)
-                else {
-                    arena.close()
-                    throw new RegexException(
-                        s"Hyperscan compile failed for '$pattern' (mangled: '$mangledPattern')", null
-                    )
-                }
+                arena.close()
+                throw new RegexException(
+                    s"Hyperscan compile failed for '$pattern' (mangled: '$mangledPattern')", null
+                )
             }
         }
 
@@ -150,16 +141,6 @@ object HyperscanFFI extends RegexEngine {
             }
         }
 
-        // Start-of-match tracking costs Hyperscan noticeably and a yes/no
-        // answer doesn't need it, so boolean matching uses a plain DB.  Lazy
-        // so Compile_Jumbo keeps timing only the DBs it always timed.
-        lazy val boolDb =
-            if (!hasSom) db
-            else {
-                val (d, ok) = hsCompile(arena, mangledPattern, baseFlags)
-                if (ok) d else db
-            }
-
         new Regex {
             override def toString = s"HyperscanFFI($pattern)"
             def engineName = "HyperscanFFI"
@@ -169,7 +150,7 @@ object HyperscanFFI extends RegexEngine {
             // Everything below is reused across calls: this Matcher is
             // single-threaded by contract.
             private val scratch = {
-                val sc = Seq(db, anchoredDb, boolDb).foldLeft(MemorySegment.NULL)((sc, d) => allocScratch(d, sc))
+                val sc = Seq(db, anchoredDb).foldLeft(MemorySegment.NULL)((sc, d) => allocScratch(d, sc))
                 Util.nativeCleaner.register(this, () => hs_free_scratch.invoke(sc))
                 sc
             }
@@ -205,31 +186,13 @@ object HyperscanFFI extends RegexEngine {
 
             def hasWholeMatch(txt: String): Boolean = anyMatch(anchoredDb, txt)
 
-            def hasPartialMatch(txt: String): Boolean = anyMatch(boolDb, txt)
+            def hasPartialMatch(txt: String): Boolean = anyMatch(db, txt)
 
-            def locateFirstMatchIn(txt: String): Option[Location] = {
-                val bytes = txt.getBytes("UTF-8")
-                lazy val mapping = Util.createByteToCharacterMapping(bytes)
-                var result: Option[Location] = None
-                scan(db, bytes) { (from, to) =>
-                    val start = if (hasSom) mapping(from.toInt) else 0
-                    result = Some(Location(start, mapping(to.toInt)))
-                    1
-                }
-                result
-            }
+            def locateFirstMatchIn(txt: String): Option[Location] =
+                throw new UnsupportedOperationException("HyperscanFFI does not implement locateFirstMatchIn")
 
-            def locateAllMatchIn(txt: String): Iterator[Location] = {
-                val bytes = txt.getBytes("UTF-8")
-                lazy val mapping = Util.createByteToCharacterMapping(bytes)
-                val matches = scala.collection.mutable.ArrayBuffer[Location]()
-                scan(db, bytes) { (from, to) =>
-                    val start = if (hasSom) mapping(from.toInt) else 0
-                    matches += Location(start, mapping(to.toInt))
-                    0
-                }
-                matches.iterator
-            }
+            def locateAllMatchIn(txt: String): Iterator[Location] =
+                throw new UnsupportedOperationException("HyperscanFFI does not implement locateAllMatchIn")
             }
         }
     }

@@ -270,8 +270,10 @@ class Sanity extends ScalaCheckSuite {
                 assert(!m.hasWholeMatch("queue"))
                 assert(!m.hasWholeMatch("sequential"))
                 assert(!m.hasWholeMatch("A"))
-                assert(m.locateFirstMatchIn("facetious").isDefined)
-                assert(m.locateFirstMatchIn("hello").isEmpty)
+                if (!limitedTestEngines.contains(engineName)) {
+                    assert(m.locateFirstMatchIn("facetious").isDefined)
+                    assert(m.locateFirstMatchIn("hello").isEmpty)
+                }
             }
         }
 
