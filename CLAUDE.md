@@ -52,4 +52,4 @@ Test constants and patterns are in `src/main/scala/Constants.scala`.
 - Use munit for tests, scalacheck where appropriate
 - Self-documenting code over comments
 
-Don't mention co-authored by Claude in commit messages.
+Commit message should be brief: one line where possible.   Don't mention co-authored by Claude in commit messages.
