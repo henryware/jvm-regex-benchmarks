@@ -113,9 +113,15 @@ package worldofregex {
             scala.io.Source.fromResource("words.txt").getLines().toArray
         }
 
-        lazy val words={
-            dictionary.filter(_.size==9).toList |>
+        // The dictionary has only ~15k nine-letter words, so seeded random
+        // nine-letter strings follow them to keep JUMBOpattern growing.
+        lazy val words:LazyList[String]={
+            val real= dictionary.filter(_.size==9).toList |>
                 new scala.util.Random(42).shuffle
+            val rnd= new scala.util.Random(43)
+            val filler= LazyList.continually(
+                Seq.fill(9)(('a' + rnd.nextInt(26)).toChar).mkString)
+            (real.to(LazyList) ++ filler).distinct
         }
 
         // Kernighan & Pike, The Practice of Programming: words whose
@@ -207,7 +213,7 @@ package worldofregex {
                 case 6 => "shalom"                                        
                 case 8 => "bon jour"                                        
             }
-            (extraBit :: words.take(wordCount)).mkString("|")
+            (extraBit +: words.take(wordCount)).mkString("|")
         }
 
     }
