@@ -20,6 +20,14 @@ scala run --power --jmh . -- -rf csv
 
 # Generate plots from benchmark CSV
 echo "worldofregex.Graph.plot()" | scala repl .
+
+# Compare engine versions in one run (plain name = project.scala version)
+# -> plots/Diff_Joni-<old>_vs_Joni-<new>.html
+make bench-versions ENGINES=Joni,Joni@2.2.12
+
+# Compare what can't share a JVM (e.g. JVM upgrade): snapshot, change, snapshot, diff
+make bench-snapshot               # -> .runs/java-<version>/
+make compare                      # two latest snapshots -> plots/Diff_*.html
 ```
 
 Plots are written to `./plots/` and linked from `./plots/index.html`.
@@ -35,6 +43,12 @@ Plots are written to `./plots/` and linked from `./plots/index.html`.
 Each regex library has an adapter implementing `RegexEngine`:
 - `StandardEngine` trait: Common adapter for libraries mimicking `java.util.regex` API (used by JavaUtil, Florian, Joni, KMY, JiTrex, Re2J)
 - Custom adapters for DFA-based engines: `DkBrics`, `MonqJFA`, `BricsScreen`
+
+### Versioned engines (`src/main/scala/VersionedEngine.scala`)
+Benchmarks load engines with `VersionedEngine.load(factoryName)`.  `"Joni@2.2.12"` fetches that
+library version with coursier and loads it, plus our adapter classes, in a child-first classloader;
+only `RegexEngine`/`Regex`/`Matcher`/`Location`/`RegexException` are shared.  Engines need an
+entry in `VersionedEngine.libraries`.  Use `VersionedEngine.baseName` when checking engine names.
 
 ### Benchmarks (`src/main/scala/Benchmarks.scala`)
 Three JMH benchmark classes with different characteristics:

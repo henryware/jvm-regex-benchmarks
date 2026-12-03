@@ -58,11 +58,10 @@ package RBench {
             alphavowelsUnavailable=false
             accesslogUnavailable=false
             try {
-                val engineClass=Class.forName("worldofregex."+factoryName+"$");
-                engine=engineClass.getField("MODULE$").get(null).asInstanceOf[RegexEngine]
+                engine=VersionedEngine.load(factoryName)
             } catch {
-                case _: Throwable =>
-                    System.err.println(s"[benchmark] $factoryName not available, skipping")
+                case e: Throwable =>
+                    System.err.println(s"[benchmark] $factoryName not available, skipping: $e")
                     unavailable=true
                     return
             }
@@ -83,7 +82,7 @@ package RBench {
             }
             dictLines=DICT_LINES(index)
             // KMY's anchored whole-match reports [0-9]{4} as a full match
-            if (factoryName == "KMY") {
+            if (VersionedEngine.baseName(factoryName) == "KMY") {
                 accesslogUnavailable=true
             } else try {
                 accesslog=engine.compile(ACCESSLOG).matcher()
@@ -113,7 +112,7 @@ package RBench {
 
         @Benchmark
         def Compile_Jumbo()= {
-            if (unavailable || (slowLongPatternCompile(factoryName) && index >= 12)) throw new RegexException("engine unavailable");
+            if (unavailable || (slowLongPatternCompile(VersionedEngine.baseName(factoryName)) && index >= 12)) throw new RegexException("engine unavailable");
             else engine.compile(JUMBOpattern(index))
         }
 
@@ -286,11 +285,10 @@ package RBench {
         @Setup
         def prepare():Unit={
             try {
-                val engineClass=Class.forName("worldofregex."+factoryName+"$");
-                engine=engineClass.getField("MODULE$").get(null).asInstanceOf[RegexEngine]
+                engine=VersionedEngine.load(factoryName)
             } catch {
-                case _: Throwable =>
-                    System.err.println(s"[benchmark] $factoryName not available, skipping")
+                case e: Throwable =>
+                    System.err.println(s"[benchmark] $factoryName not available, skipping: $e")
                     unavailable=true
                     return
             }
@@ -345,11 +343,10 @@ package RBench {
         @Setup
         def prepare():Unit={
             try {
-                val engineClass=Class.forName("worldofregex."+factoryName+"$");
-                engine=engineClass.getField("MODULE$").get(null).asInstanceOf[RegexEngine]
+                engine=VersionedEngine.load(factoryName)
             } catch {
-                case _: Throwable =>
-                    System.err.println(s"[benchmark] $factoryName not available, skipping")
+                case e: Throwable =>
+                    System.err.println(s"[benchmark] $factoryName not available, skipping: $e")
                     unavailable=true
                     return
             }

@@ -53,23 +53,8 @@ package worldofregex {
                     .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd"))
             }
             // Host that generated these plots (same machine as the run, in the
-            // normal workflow).  InetAddress can throw when the local name is
-            // unresolvable, so fall back through env / `hostname` / /etc/hostname.
-            val hostName: String = {
-                def fromInet = try Some(java.net.InetAddress.getLocalHost.getHostName) catch { case _: Throwable => None }
-                def fromEnv  = Option(System.getenv("HOSTNAME")).orElse(Option(System.getenv("COMPUTERNAME")))
-                def fromCmd  = try {
-                    val p = new ProcessBuilder("hostname").redirectErrorStream(true).start()
-                    val out = scala.io.Source.fromInputStream(p.getInputStream).mkString.trim
-                    p.waitFor(); if out.nonEmpty then Some(out) else None
-                } catch { case _: Throwable => None }
-                def fromFile = try {
-                    val s = scala.io.Source.fromFile("/etc/hostname").mkString.trim
-                    if s.nonEmpty then Some(s) else None
-                } catch { case _: Throwable => None }
-                fromInet.orElse(fromEnv).orElse(fromCmd).orElse(fromFile)
-                    .map(_.trim).filter(_.nonEmpty).getOrElse("unknown")
-            }
+            // normal workflow).
+            val hostName = RunSnapshot.hostName
             val zName2Rows=
                 benchmarks.filter(r => r("Mode")=="thrpt"  && r("Score").toDouble>0 && !skipSet.contains(r("Param: factoryName"))).
                 groupBy(_("Benchmark")).toList.sortBy(_._1) 
@@ -95,15 +80,8 @@ package worldofregex {
                 .map(_("Param: factoryName")).distinct.sorted
             val perEngineFileNames = perEngineEngines.map(e => s"Engine_$e.html")
 
-            // Reflectively load each engine and ask for its version; missing
-            // FFI native libs (or any other failure) fall back to blank.
-            def loadVersion(engineName: String): String =
-                try {
-                    val cls = Class.forName("worldofregex." + engineName + "$")
-                    cls.getField("MODULE$").get(null).asInstanceOf[RegexEngine].version
-                } catch { case _: Throwable => "" }
             val engineVersions: Map[String, String] =
-                perEngineEngines.map(e => e -> loadVersion(e)).toMap
+                perEngineEngines.map(e => e -> RunSnapshot.engineVersion(e)).toMap
             def versionSpan(engine: String): String =
                 engineVersions.getOrElse(engine, "") match {
                     case "" => ""
@@ -381,6 +359,14 @@ package worldofregex {
                 s"""<h2>Per-Engine Comparisons</h2><ul class="engine-list">$items</ul>"""
             }
 
+            val diffListHtml = {
+                val diffs = Option(plotsDir.listFiles((_, n) => n.startsWith("Diff_") && n.endsWith(".html")))
+                    .toList.flatten.map(_.getName).sorted.reverse
+                if diffs.isEmpty then ""
+                else diffs.map(n => s"""<li><a href="$n">${n.stripPrefix("Diff_").stripSuffix(".html").replace("_vs_", " → ")}</a></li>""")
+                    .mkString("""<h2>Run Comparisons</h2><ul class="bench-list">""", "", "</ul>")
+            }
+
             writeToFile("plots/index.html",
                     s"""<!DOCTYPE html>
             |<html>
@@ -421,6 +407,7 @@ package worldofregex {
             |$scorecardHtml
             |$benchListHtml
             |$engineListHtml
+            |$diffListHtml
             |</body>
             |</html>
        """.stripMargin)

@@ -68,6 +68,7 @@ index.scip
 
 # project specific
 .zlog
+.runs/
 jmh-result.csv
 README.html
 .env

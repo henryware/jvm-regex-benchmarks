@@ -98,6 +98,9 @@
 // this generates scalacheck examples from a regex pattern 
 //> using dep io.github.wolfendale::scalacheck-gen-regexp:1.1.0
 
+// fetches other versions of engine libraries for VersionedEngine
+//> using dep io.get-coursier:interface:1.0.31
+
 // for reading the benchmarks from csv and plotting them 
 //> using dep com.github.tototoshi::scala-csv:2.0.0
 //> using dep org.plotly-scala:plotly-render_2.13:0.8.5
