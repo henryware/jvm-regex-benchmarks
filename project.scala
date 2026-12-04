@@ -12,11 +12,11 @@
 //> using jar lib/dictionary.jar
 
 // ====
-//  Brics Automaton Jan 2022
+//  Brics Automaton 1.13-1 released Oct 2026
 //  https://www.brics.dk/automaton/
 //  BSD
 
-//> using dep dk.brics:automaton:1.12-4
+//> using dep dk.brics:automaton:1.13-1
 
 // ====
 // MonqJFA from Aug 2025
@@ -34,10 +34,10 @@
 //> using jar lib/jint.jar
 
 // ====
-// RE2/J 1.8, released on March 2024
+// RE2/J 1.9, released Nov 2026
 //  Go license
 
-//> using dep com.google.re2j:re2j:1.8
+//> using dep com.google.re2j:re2j:1.9
 
 // ====
 // florianingerl 1.1.11 released June 2024
@@ -46,10 +46,10 @@
 //> using dep com.github.florianingerl.util:regex:1.1.11
 
 // ====
-// Joni 2.2.5 release March 2025
+// Joni 2.2.12 released Nov 2026
 // MIT
 
-//> using dep org.jruby.joni:joni:2.2.7
+//> using dep org.jruby.joni:joni:2.2.12
 
 // ====
 // JiTrex 0.1.17 release ?
@@ -116,4 +116,4 @@
 //> using test.dep org.scalameta::munit::1.3.6
 //> using test.dep org.scalameta::munit-scalacheck::1.3.1
 
-//> using dep io.github.martinhh::scalacheck-derived:0.10.0
+//> using dep io.github.martinhh::scalacheck-derived:0.11.0

@@ -5,8 +5,8 @@ import worldofregex.*
 class VersionedEngineTest extends munit.FunSuite {
 
     // Not the versions in project.scala, so each test really loads a second copy.
-    val others = List("Joni" -> "2.2.12", "JoniUTF16" -> "2.2.12", "DkBrics" -> "1.13-1",
-                      "BricsScreen" -> "1.13-1", "Re2J" -> "1.9")
+    val others = List("Joni" -> "2.2.7", "JoniUTF16" -> "2.2.7", "DkBrics" -> "1.12-4",
+                      "BricsScreen" -> "1.12-4", "Re2J" -> "1.8")
 
     val pattern = "[0-9]{3}-[0-9]{4}"
     val text = "call 555-1234 today"
@@ -28,8 +28,8 @@ class VersionedEngineTest extends munit.FunSuite {
     }
 
     test("engines wrapping the same library version share a loader") {
-        assertEquals(VersionedEngine.load("Joni@2.2.12").getClass.getClassLoader,
-                     VersionedEngine.load("JoniUTF16@2.2.12").getClass.getClassLoader)
+        assertEquals(VersionedEngine.load("Joni@2.2.7").getClass.getClassLoader,
+                     VersionedEngine.load("JoniUTF16@2.2.7").getClass.getClassLoader)
     }
 
     test("a plain name is the classpath engine") {
@@ -41,7 +41,7 @@ class VersionedEngineTest extends munit.FunSuite {
     }
 
     test("baseName strips the version") {
-        assertEquals(VersionedEngine.baseName("Joni@2.2.12"), "Joni")
+        assertEquals(VersionedEngine.baseName("Joni@2.2.7"), "Joni")
         assertEquals(VersionedEngine.baseName("Joni"), "Joni")
     }
 }
